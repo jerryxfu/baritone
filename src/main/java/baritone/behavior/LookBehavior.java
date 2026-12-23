@@ -24,9 +24,13 @@ import baritone.api.behavior.look.IAimProcessor;
 import baritone.api.behavior.look.ITickableAimProcessor;
 import baritone.api.event.events.*;
 import baritone.api.utils.IPlayerContext;
+import baritone.api.utils.RayTraceUtils;
 import baritone.api.utils.Rotation;
 import baritone.behavior.look.ForkableRandom;
+import baritone.behavior.look.HandMovement;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -41,10 +45,32 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     private Target target;
 
     /**
-     * What we turned to this tick for {@link #target}. Just like with a real mouse the turn comes first, so everything
-     * after it in the same tick (clicks, movement and the packet) uses this. {@code null} if we didn't turn.
+     * What we're turning to for {@link #target}. {@code null} if we didn't turn this tick.
+     */
+    private Rotation aim;
+
+    /**
+     * How far towards {@link #aim} we got this tick, see {@link Settings#maxTurnPerTick}. Just like with a real mouse the
+     * turn comes first, so everything after it in the same tick (clicks, movement and the packet) uses this.
      */
     private Rotation turned;
+
+    /**
+     * How many degrees we turned last tick, and so far this tick
+     */
+    private double lastTurn, thisTurn;
+
+    /**
+     * Whether we're just walking, so not breaking or placing something and not in the air
+     */
+    private boolean walking;
+
+    private final HandMovement hand = new HandMovement();
+
+    /**
+     * Whether the server thinks we're looking somewhere other than where the camera is
+     */
+    private boolean silent;
 
     /**
      * The rotation known to the server. Returned by {@link #getEffectiveRotation()} for use in {@link IPlayerContext}.
@@ -73,7 +99,49 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     @Override
     public void updateTarget(Rotation rotation, boolean blockInteract) {
         this.target = new Target(rotation, Target.Mode.resolve(ctx, blockInteract));
-        this.turned = this.target.mode == Target.Mode.NONE ? null : this.processor.peekRotation(rotation);
+        this.walking = !blockInteract && ctx.player().onGround();
+        if (this.walking) {
+            rotation = this.hand.apply(rotation);
+        }
+        this.turnTo(this.target.mode == Target.Mode.NONE ? null : this.processor.peekRotation(rotation));
+    }
+
+    private void turnTo(Rotation aim) {
+        this.aim = aim;
+        this.turned = aim == null ? null : this.processor.limitTurn(aim, this.lastTurn);
+        this.thisTurn = aim == null ? 0 : this.processor.angleTo(this.turned);
+    }
+
+    /**
+     * Once nothing wants us to look anywhere anymore, the server still has to see us turn back to the camera
+     */
+    public void returnToCamera() {
+        if (this.target == null && this.silent) {
+            final Rotation camera = new Rotation(ctx.player().getYRot(), ctx.player().getXRot());
+            this.target = new Target(camera, Target.Mode.SERVER);
+            this.turnTo(camera);
+        }
+    }
+
+    /**
+     * @return Whether we're done turning sideways. Until then, walking would take us in the wrong direction
+     */
+    public boolean isFacingTarget() {
+        return this.turned == null || this.turned.getYaw() == this.aim.getYaw();
+    }
+
+    /**
+     * @return Whether a click right now hits what we're turning to, and not something that we're only turning past
+     */
+    public boolean isClickOnTarget() {
+        if (this.turned == null || (this.turned.getYaw() == this.aim.getYaw() && this.turned.getPitch() == this.aim.getPitch())) {
+            return true;
+        }
+        final double reach = ctx.playerController().getBlockReachDistance();
+        return RayTraceUtils.rayTraceTowards(ctx.player(), this.turned, reach) instanceof BlockHitResult now
+                && RayTraceUtils.rayTraceTowards(ctx.player(), this.aim, reach) instanceof BlockHitResult then
+                && now.getType() == HitResult.Type.BLOCK && then.getType() == HitResult.Type.BLOCK
+                && now.getBlockPos().equals(then.getBlockPos()) && now.getDirection() == then.getDirection();
     }
 
     /**
@@ -88,6 +156,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         if (this.target == null) {
             // nothing wants us to turn, so stay where we are
             this.target = new Target(facing, Target.Mode.resolve(ctx, true));
+            this.aim = facing;
             this.turned = facing;
         }
         final Rotation original = new Rotation(ctx.player().getYRot(), ctx.player().getXRot());
@@ -110,6 +179,10 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     public void onTick(TickEvent event) {
         if (event.getType() == TickEvent.Type.IN) {
             this.processor.tick();
+            this.lastTurn = this.thisTurn;
+            this.thisTurn = 0;
+            this.hand.tick(this.walking);
+            this.walking = false;
         }
     }
 
@@ -143,9 +216,10 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                     while (this.smoothPitchBuffer.size() > Baritone.settings().smoothLookTicks.value) {
                         this.smoothPitchBuffer.removeFirst();
                     }
+                    this.silent = false;
                     if (this.target.mode == Target.Mode.SERVER) {
-                        ctx.player().setYRot(this.prevRotation.getYaw());
-                        ctx.player().setXRot(this.prevRotation.getPitch());
+                        this.restoreCamera();
+                        this.silent = this.turned.getYaw() != ctx.player().getYRot() || this.turned.getPitch() != ctx.player().getXRot();
                     } else if (ctx.player().isFallFlying() ? Baritone.settings().elytraSmoothLook.value : Baritone.settings().smoothLook.value) {
                         ctx.player().setYRot((float) this.smoothYawBuffer.stream().mapToDouble(d -> d).average().orElse(this.prevRotation.getYaw()));
                         if (ctx.player().isFallFlying()) {
@@ -158,12 +232,32 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                 }
                 // The target is done being used for this game tick, so it can be invalidated
                 this.target = null;
+                this.aim = null;
                 this.turned = null;
                 break;
             }
             default:
                 break;
         }
+    }
+
+    /**
+     * Puts the camera back after we silently turned. Once we stop turning the server sees us go back to the camera, and
+     * by then we could have gone around in circles any number of times. So if it's more than half a turn away, count the
+     * camera's yaw from the closest full turn instead. That looks the same, and going back is never the long way around.
+     */
+    private void restoreCamera() {
+        float yaw = this.prevRotation.getYaw();
+        if (Math.abs(this.turned.getYaw() - yaw) > 180) {
+            yaw = this.processor.turnYaw(this.turned.getYaw(), yaw);
+            // these trail behind the camera, and would go through all of those turns to catch up
+            final float moved = yaw - this.prevRotation.getYaw();
+            ctx.player().yRotO += moved;
+            ctx.player().yBob += moved;
+            ctx.player().yBobO += moved;
+        }
+        ctx.player().setYRot(yaw);
+        ctx.player().setXRot(this.prevRotation.getPitch());
     }
 
     @Override
@@ -181,8 +275,9 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     @Override
     public void onWorldEvent(WorldEvent event) {
         this.serverRotation = null;
+        this.silent = false;
         this.target = null;
-        this.turned = null;
+        this.turnTo(null);
     }
 
     public void pig() {
@@ -241,7 +336,6 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         protected final IPlayerContext ctx;
         private final ForkableRandom rand;
         private double randomYawOffset;
-        private double randomPitchOffset;
 
         public AbstractAimProcessor(IPlayerContext ctx) {
             this.ctx = ctx;
@@ -252,7 +346,6 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             this.ctx = source.ctx;
             this.rand = source.rand.fork();
             this.randomYawOffset = source.randomYawOffset;
-            this.randomPitchOffset = source.randomPitchOffset;
         }
 
         @Override
@@ -269,26 +362,21 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             }
 
             desiredYaw += this.randomYawOffset;
-            desiredPitch += this.randomPitchOffset;
 
             return new Rotation(
-                    this.calculateMouseMove(prev.getYaw(), desiredYaw),
+                    this.turnYaw(prev.getYaw(), desiredYaw),
                     this.calculateMouseMove(prev.getPitch(), desiredPitch)
             ).clamp();
         }
 
         @Override
         public final void tick() {
-            // randomLooking
-            this.randomYawOffset = (this.rand.nextDouble() - 0.5) * Baritone.settings().randomLooking.value;
-            this.randomPitchOffset = (this.rand.nextDouble() - 0.5) * Baritone.settings().randomLooking.value;
-
             // randomLooking113
             double random = this.rand.nextDouble() - 0.5;
             if (Math.abs(random) < 0.1) {
                 random *= 4;
             }
-            this.randomYawOffset += random * Baritone.settings().randomLooking113.value;
+            this.randomYawOffset = random * Baritone.settings().randomLooking113.value;
         }
 
         @Override
@@ -335,6 +423,41 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                 return pitch - 1;
             }
             return pitch;
+        }
+
+        protected final double angleTo(Rotation rotation) {
+            final Rotation prev = this.getPrevRotation();
+            return Math.hypot(rotation.getYaw() - prev.getYaw(), rotation.getPitch() - prev.getPitch());
+        }
+
+        /**
+         * @return How far we get this tick when turning to the given rotation, after turning that much last tick
+         */
+        protected final Rotation limitTurn(Rotation aim, double lastTurn) {
+            final Rotation prev = this.getPrevRotation();
+            double max = Baritone.settings().maxTurnPerTick.value;
+            final double acceleration = Baritone.settings().turnAcceleration.value;
+            if (acceleration > 0) {
+                max = max > 0 ? Math.min(max, lastTurn + acceleration) : lastTurn + acceleration;
+            }
+            final float yaw = aim.getYaw() - prev.getYaw();
+            final float pitch = aim.getPitch() - prev.getPitch();
+            final double angle = this.angleTo(aim);
+            if (max <= 0 || angle <= max || ctx.player().isFallFlying()) {
+                return aim;
+            }
+            final float part = (float) (max / angle);
+            return new Rotation(
+                    this.calculateMouseMove(prev.getYaw(), prev.getYaw() + yaw * part),
+                    this.calculateMouseMove(prev.getPitch(), prev.getPitch() + pitch * part)
+            ).clamp();
+        }
+
+        /**
+         * Turns the short way around, in whole mouse movements
+         */
+        protected final float turnYaw(float current, float target) {
+            return this.calculateMouseMove(current, current + Rotation.normalizeYaw(target - current));
         }
 
         private float calculateMouseMove(float current, float target) {

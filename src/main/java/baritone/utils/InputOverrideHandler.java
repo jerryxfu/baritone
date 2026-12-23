@@ -91,8 +91,10 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
         if (isInputForcedDown(Input.CLICK_LEFT)) {
             setInputForceState(Input.CLICK_RIGHT, false);
         }
-        blockBreakHelper.tick(isInputForcedDown(Input.CLICK_LEFT));
-        blockPlaceHelper.tick(isInputForcedDown(Input.CLICK_RIGHT));
+        boolean clickOnTarget = baritone.getLookBehavior().isClickOnTarget();
+        blockBreakHelper.tick(clickOnTarget && isInputForcedDown(Input.CLICK_LEFT));
+        blockPlaceHelper.tick(clickOnTarget && isInputForcedDown(Input.CLICK_RIGHT));
+        baritone.getLookBehavior().returnToCamera();
 
         if (inControl()) {
             if (ctx.player().input.getClass() != PlayerMovementInput.class) {
@@ -115,6 +117,15 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
         }
         // if we are not primary (a bot) we should set the movementinput even when idle (not pathing)
         return baritone.getPathingBehavior().isPathing() || baritone != BaritoneAPI.getProvider().getPrimaryBaritone();
+    }
+
+    /**
+     * The keys are chosen for where we're turning to, so they have to wait until we're actually facing that way
+     *
+     * @return Whether the movement keys can be pressed
+     */
+    boolean canMove() {
+        return baritone.getLookBehavior().isFacingTarget();
     }
 
     /**

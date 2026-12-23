@@ -36,26 +36,23 @@ import net.minecraft.world.phys.Vec3;
 import java.util.Arrays;
 
 /**
- * One sprint jump along a straight run of path, simulated tick by tick the same way LivingEntity does it
+ * One sprint jump along a straight run of path, simulated tick by tick the same way LivingEntity does it. W is held the
+ * whole time like anyone would, so a jump always goes its full distance and only happens where that fits
  */
 final class SprintJump {
 
     // straight out of 1.21.4 LivingEntity.travelInAir / jumpFromGround / Player.getFlyingSpeed, aiStep scales move input by 0.98
     static final double GROUND_FRICTION = 0.6 * 0.91, AIR_FRICTION = 0.91, AIR_ACCEL = 0.026 * 0.98, JUMP_BOOST = 0.2;
     private static final double JUMP = 0.42, GRAVITY = 0.08, SAFE_FALL = 3, EPS = 1e-6;
-    // a braked hop that lands short is a slow way to walk. ground sprint is ~0.28 a tick, going down steps or bonking one is way worse
-    private static final double FLAT_PACE = 0.28, SLOW_PACE = 0.15;
     // ~4 blocks a jump, plus enough past that to see whether the next hop can pop a step
     static final int MAX_RUNWAY = 10, MAX_TICKS = 40;
     private static final double[] MARGINS = {0.85, 1, 1.15}; // we're exact about vanilla, not about what the server does with our yaw
-    private static final double BRAKE_THEN_PUSH = Double.NEGATIVE_INFINITY; // not a spot on the line, a throttle policy
 
     record Landing(double s, double y, double apex, double v, int ticks) {}
 
     final double[] floors; // relative to the takeoff floor, cell 0 is the one we take off from
     private final double spacing, halfWidth, groundAccel;
-    private double originX, originZ, takeoffY, ux, uz, target, apex;
-    private boolean pushing;
+    private double originX, originZ, ux, uz;
     int ticks;
 
     SprintJump(double[] floors, double spacing, double groundAccel) {
@@ -105,7 +102,6 @@ final class SprintJump {
         SprintJump jump = new SprintJump(Arrays.copyOf(floors, n), spacing, player.getSpeed() * 0.98);
         jump.originX = start.x + 0.5;
         jump.originZ = start.z + 0.5;
-        jump.takeoffY = start.y;
         jump.ux = dir.getX() / spacing;
         jump.uz = dir.getZ() / spacing;
         Vec3 pos = player.position().subtract(jump.originX, 0, jump.originZ);
@@ -114,12 +110,7 @@ final class SprintJump {
         if (n < 3 || Math.abs(jump.across(pos)) > 0.2 || Math.abs(jump.across(vel)) > 0.08) {
             return null;
         }
-        Double target = jump.plan(jump.along(pos), jump.along(vel));
-        if (target == null) {
-            return null;
-        }
-        jump.target = target;
-        return jump;
+        return jump.shouldJump(jump.along(pos), jump.along(vel)) ? jump : null;
     }
 
     private static boolean solidFloor(IPlayerContext ctx, BlockPos pos) {
@@ -151,40 +142,24 @@ final class SprintJump {
     }
 
     /**
-     * Full send (NaN), brake to land around a distance along the line, or don't jump (null)
+     * @return whether to jump right now, from a distance along the line and at a speed
      */
-    Double plan(double s, double v) {
+    boolean shouldJump(double s, double v) {
         // a hop that lands right in front of a step leaves the next one nothing to do but bonk the face, lose sprint,
-        // and hand it to MovementAscend. so with a step ahead, pick a hop the next one can pop it from, or sprint
-        // a tick or two more if that sets one up
-        boolean climb = stepUpAhead(0);
-        Double chained = climb ? choose(s, v, MARGINS, true) : null;
-        return chained != null || climb && canHop(s, v, MARGINS, true, 1) ? chained : choose(s, v, MARGINS, false);
+        // and hand it to MovementAscend. so with a step ahead, sprint a tick or two more if that sets one up
+        if (stepUpAhead(0) && !works(s, v, MARGINS, true) && canHop(s, v, MARGINS, true, 1)) {
+            return false;
+        }
+        return works(s, v, MARGINS, false);
     }
 
-    private Double choose(double s, double v, double[] margins, boolean chain) {
-        if (works(s, v, margins, Double.NaN, chain)) {
-            return Double.NaN;
-        }
-        // full send flies too far (over the first step of a hill and down the second) or sets up a bonk. braking only
-        // ever shortens a hop, so nothing past where full send lands
-        Landing full = jump(s, v, Double.NaN);
-        for (int k = floors.length - 1; k >= 1; k--) {
-            if ((full == null || k * spacing <= full.s() + spacing / 2) && works(s, v, margins, k * spacing, chain)) {
-                return k * spacing;
-            }
-        }
-        return null;
-    }
-
-    private boolean works(double s, double v, double[] margins, double target, boolean chain) {
+    private boolean works(double s, double v, double[] margins, boolean chain) {
         for (double margin : margins) {
-            Landing l = jump(s, v * margin, target);
-            if (!safe(l) || !Double.isNaN(target) && l.s() - s < (l.y() < -EPS || chain ? SLOW_PACE : FLAT_PACE) * l.ticks()) {
+            if (!safe(jump(s, v * margin))) {
                 return false;
             }
         }
-        return !chain || chains(jump(s, v, target));
+        return !chain || chains(jump(s, v));
     }
 
     private boolean chains(Landing l) {
@@ -199,7 +174,7 @@ final class SprintJump {
 
     private boolean canHop(double s, double v, double[] margins, boolean chain, int from) {
         for (int wait = 0; wait <= 2 && highest(s) <= EPS; wait++) {
-            if (wait >= from && choose(s, v, margins, chain) != null) {
+            if (wait >= from && works(s, v, margins, chain)) {
                 return true;
             }
             s += v + groundAccel;
@@ -220,18 +195,13 @@ final class SprintJump {
     /**
      * @return null if we hit a wall, leave the runway, or never come down
      */
-    Landing jump(double s, double v, double target) {
-        return fly(s, v + JUMP_BOOST, 0, JUMP, 0, true, target);
-    }
-
-    private Landing fly(double s, double v, double y, double vy, double apex, boolean jumping, double target) {
-        boolean committed = false;
+    Landing jump(double s, double v) {
+        double y = 0, vy = JUMP, apex = 0;
+        v += JUMP_BOOST;
         for (int tick = 0; tick < MAX_TICKS; tick++) {
             // onGround is still true on the jump tick, so it gets ground acceleration and ground friction
-            boolean jumpTick = jumping && tick == 0;
-            int throttle = jumpTick ? 0 : target == BRAKE_THEN_PUSH ? (tick == 0 ? -1 : 1) : throttle(s, v, y, vy, apex, target, committed);
-            committed = throttle > 0;
-            double disp = v + (jumpTick ? groundAccel : AIR_ACCEL * throttle);
+            boolean jumpTick = tick == 0;
+            double disp = v + (jumpTick ? groundAccel : AIR_ACCEL);
             // vanilla collides y before x/z, so we're already as high as we're going to get this tick when we move forward
             y += vy;
             apex = Math.max(apex, y);
@@ -250,19 +220,6 @@ final class SprintJump {
         return null;
     }
 
-    /**
-     * Hold W facing forward (1) or backward (-1, brakes without losing sprint)
-     */
-    private int throttle(double s, double v, double y, double vy, double apex, double target, boolean committed) {
-        if (Double.isNaN(target) || committed) {
-            return 1;
-        }
-        // brake first, push last. same landing spot, but we come down moving, which is what the next hop needs to pop a
-        // step. brake while braking now and pushing after still gets there, then push for good: one flip, no chatter
-        Landing late = fly(s, v, y, vy, apex, false, BRAKE_THEN_PUSH);
-        return late == null || late.s() >= target ? -1 : 1;
-    }
-
     boolean safe(Landing l) {
         if (l == null || l.apex() - l.y() >= SAFE_FALL) {
             return false; // small hills only
@@ -276,7 +233,7 @@ final class SprintJump {
 
     /**
      * Tallest floor under a hitbox centered at s. Past the runway is a wall so the whole flight stays over checked cells,
-     * behind it is where we came from (a hard braked prediction can drift back there)
+     * behind it is where we came from
      */
     private double highest(double s) {
         double top = Double.NEGATIVE_INFINITY;
@@ -290,24 +247,16 @@ final class SprintJump {
     }
 
     /**
-     * Which way to face this tick: forward on takeoff so the jump boost goes down the line, then push or brake,
-     * tilted to kill sideways drift
+     * Which way to face this tick: down the line, tilted to kill sideways drift
      */
     Rotation steer(IPlayerContext ctx) {
         Vec3 pos = ctx.player().position().subtract(originX, 0, originZ);
         Vec3 vel = ctx.player().getDeltaMovement();
-        int throttle = 1;
-        double accel = JUMP_BOOST + groundAccel;
-        if (ticks++ > 0) {
-            apex = Math.max(apex, pos.y - takeoffY);
-            throttle = throttle(along(pos), along(vel), pos.y - takeoffY, vel.y, apex, target, pushing);
-            pushing = throttle > 0;
-            accel = AIR_ACCEL;
-        }
+        double accel = ticks++ == 0 ? JUMP_BOOST + groundAccel : AIR_ACCEL;
         // aiming at a point on the line ignores how fast we're already drifting toward it, so we'd sail past and swing
         // back forever (the diagonal wiggle). ask for a sideways speed that shrinks with the offset instead
         double side = Math.max(-0.5, Math.min(0.5, (-across(pos) * 0.3 - across(vel)) / accel));
-        double forward = throttle * Math.sqrt(1 - side * side);
+        double forward = Math.sqrt(1 - side * side);
         float yaw = (float) Math.toDegrees(Math.atan2(uz * forward + ux * side, ux * forward - uz * side)) - 90;
         return new Rotation(yaw, ctx.playerRotations().getPitch());
     }

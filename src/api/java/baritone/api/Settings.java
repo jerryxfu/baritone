@@ -393,9 +393,9 @@ public final class Settings {
 
     /**
      * Sprint jump along straight stretches of path, up single block steps and down small hills. Every jump is simulated
-     * first and only happens if it lands back on the path without fall damage.
+     * first and only happens if it lands back on the path without fall damage. Faster than sprinting, but uses more food.
      */
-    public final Setting<Boolean> sprintJumping = new Setting<>(false);
+    public final Setting<Boolean> sprintJumping = new Setting<>(true);
 
     /**
      * Also sprint jump along flat diagonal stretches of path when {@link #sprintJumping} is enabled.
@@ -422,7 +422,19 @@ public final class Settings {
     /**
      * How many degrees to randomize the yaw every tick. Set to 0 to disable
      */
-    public final Setting<Double> randomLooking113 = new Setting<>(2d);
+    public final Setting<Double> randomLooking113 = new Setting<>(0d);
+
+    /**
+     * How many degrees we can turn in one tick, so that big turns take a few ticks like they do with a mouse. We don't
+     * walk, jump or click until the turn is done. Doesn't apply to elytra flight. Set to 0 to always turn instantly
+     */
+    public final Setting<Double> maxTurnPerTick = new Setting<>(60d);
+
+    /**
+     * How many degrees more than in the last tick we can turn, so that turns build up speed like they do with a mouse. Set
+     * to 0 to always start at {@link #maxTurnPerTick}
+     */
+    public final Setting<Double> turnAcceleration = new Setting<>(35d);
 
     /**
      * Block reach distance
@@ -436,9 +448,11 @@ public final class Settings {
     public final Setting<Integer> blockBreakSpeed = new Setting<>(6);
 
     /**
-     * How many degrees to randomize the pitch and yaw every tick. Set to 0 to disable
+     * How many degrees the aim can wander off while walking on the ground, like a hand that doesn't hold the mouse
+     * perfectly still. It's a small smooth movement about every second, and never while breaking, placing or jumping.
+     * Set to 0 to disable
      */
-    public final Setting<Double> randomLooking = new Setting<>(0.01d);
+    public final Setting<Double> randomLooking = new Setting<>(1d);
 
     /**
      * This is the big A* setting.

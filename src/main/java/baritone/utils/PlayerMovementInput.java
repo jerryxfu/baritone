@@ -33,24 +33,26 @@ public class PlayerMovementInput extends ClientInput {
     public void tick() {
         float leftImpulse = 0.0F;
         float forwardImpulse = 0.0F;
-        boolean jumping = handler.isInputForcedDown(Input.JUMP); // oppa gangnam style
+        boolean canMove = handler.canMove();
+        // off the ground it isn't a jump, it's swimming or climbing or gliding
+        boolean jumping = handler.isInputForcedDown(Input.JUMP) && (canMove || !handler.ctx.player().onGround()); // oppa gangnam style
 
-        boolean up = handler.isInputForcedDown(Input.MOVE_FORWARD);
+        boolean up = canMove && handler.isInputForcedDown(Input.MOVE_FORWARD);
         if (up) {
             forwardImpulse++;
         }
 
-        boolean down = handler.isInputForcedDown(Input.MOVE_BACK);
+        boolean down = canMove && handler.isInputForcedDown(Input.MOVE_BACK);
         if (down) {
             forwardImpulse--;
         }
 
-        boolean left = handler.isInputForcedDown(Input.MOVE_LEFT);
+        boolean left = canMove && handler.isInputForcedDown(Input.MOVE_LEFT);
         if (left) {
             leftImpulse++;
         }
 
-        boolean right = handler.isInputForcedDown(Input.MOVE_RIGHT);
+        boolean right = canMove && handler.isInputForcedDown(Input.MOVE_RIGHT);
         if (right) {
             leftImpulse--;
         }

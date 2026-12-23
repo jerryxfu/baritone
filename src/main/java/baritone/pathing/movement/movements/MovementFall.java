@@ -47,11 +47,16 @@ import net.minecraft.world.phys.Vec3;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 public class MovementFall extends Movement {
 
     private static final ItemStack STACK_BUCKET_WATER = new ItemStack(Items.WATER_BUCKET);
     private static final ItemStack STACK_BUCKET_EMPTY = new ItemStack(Items.BUCKET);
+    private static final int MAX_TICKS_DRAINING = 20;
+
+    private boolean pickedUpWater;
+    private int ticksDraining;
 
     public MovementFall(IBaritone baritone, BetterBlockPos src, BetterBlockPos dest) {
         super(baritone, src, dest, MovementFall.buildPositionsToBreak(src, dest));
@@ -77,6 +82,24 @@ public class MovementFall extends Movement {
         return set;
     }
 
+    @Override
+    public void reset() {
+        super.reset();
+        pickedUpWater = false;
+        ticksDraining = 0;
+    }
+
+    /**
+     * What spread out from the water we placed takes a moment to drain after we pick it up. Until it does, the next
+     * movement looks impossible and the whole path gets cancelled.
+     */
+    private boolean isOurWaterDraining() {
+        return pickedUpWater && ticksDraining++ < MAX_TICKS_DRAINING
+                && Inventory.isHotbarSlot(ctx.player().getInventory().findSlotMatchingItem(STACK_BUCKET_WATER))
+                && Stream.concat(Stream.of(dest), Direction.Plane.HORIZONTAL.stream().map(dest::relative))
+                .anyMatch(pos -> MovementHelper.isWater(ctx, pos));
+    }
+
     private boolean willPlaceBucket() {
         CalculationContext context = new CalculationContext(baritone);
         MutableMoveResult result = new MutableMoveResult();
@@ -93,6 +116,7 @@ public class MovementFall extends Movement {
         BlockPos playerFeet = ctx.playerFeet();
         Rotation toDest = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), VecUtils.getBlockPosCenter(dest), ctx.playerRotations());
         Rotation targetRotation = null;
+        boolean aboutToPlaceBucket = false;
         BlockState destState = ctx.world().getBlockState(dest);
         Block destBlock = destState.getBlock();
 
@@ -106,6 +130,8 @@ public class MovementFall extends Movement {
                 return state.setStatus(MovementStatus.UNREACHABLE);
             }
 
+            // look down the whole way, because if we only start turning when we're in reach it might be too late
+            aboutToPlaceBucket = !ctx.player().onGround();
             if (ctx.player().position().y - dest.getY() < ctx.playerController().getBlockReachDistance() && !ctx.player().onGround()) {
                 ctx.player().getInventory().setSelectedSlot(ctx.player().getInventory().findSlotMatchingItem(STACK_BUCKET_WATER));
 
@@ -127,10 +153,16 @@ public class MovementFall extends Movement {
             state.setTarget(new MovementTarget(toDest, false));
         }
         if (playerFeet.equals(dest) && (ctx.player().position().y - playerFeet.getY() < 0.094 || isWater)) { // 0.094 because lilypads
+            if (isOurWaterDraining()) {
+                return state;
+            }
             if (isWater) { // only match water, not flowing water (which we cannot pick up with a bucket)
                 if (Inventory.isHotbarSlot(ctx.player().getInventory().findSlotMatchingItem(STACK_BUCKET_EMPTY))) {
                     ctx.player().getInventory().setSelectedSlot(ctx.player().getInventory().findSlotMatchingItem(STACK_BUCKET_EMPTY));
+                    // we're right above it, so there's no point in turning sideways first
+                    state.setTarget(new MovementTarget(ctx.playerRotations().withPitch(90.0F), false));
                     if (ctx.player().getDeltaMovement().y >= 0) {
+                        pickedUpWater = true;
                         return state.setInput(Input.CLICK_RIGHT, true);
                     } else {
                         return state;
@@ -164,7 +196,8 @@ public class MovementFall extends Movement {
         }
         if (targetRotation == null) {
             Vec3 destCenterOffset = new Vec3(destCenter.x + 0.125 * avoid.getX(), destCenter.y, destCenter.z + 0.125 * avoid.getZ());
-            state.setTarget(new MovementTarget(RotationUtils.calcRotationFromVec3d(ctx.playerHead(), destCenterOffset, ctx.playerRotations()), false));
+            Rotation rotation = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), destCenterOffset, ctx.playerRotations());
+            state.setTarget(new MovementTarget(aboutToPlaceBucket ? rotation.withPitch(90.0F) : rotation, false));
         }
         return state;
     }
