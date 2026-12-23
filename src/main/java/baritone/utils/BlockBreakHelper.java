@@ -20,8 +20,9 @@ package baritone.utils;
 import baritone.api.BaritoneAPI;
 import baritone.api.utils.IPlayerContext;
 import baritone.utils.accessor.IPlayerControllerMP;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
@@ -42,31 +43,36 @@ public final class BlockBreakHelper {
     }
 
     public void stopBreakingBlock() {
-        // The player controller will never be null, but the player can be
-        if (ctx.player() != null && wasHitting) {
-            ctx.playerController().setHittingBlock(false);
+        // The player controller will never be null, but the player and world can be
+        if (wasHitting && ctx.player() != null && ctx.world() != null) {
+            // tick() always leaves this false, but the controller only tells the server we stopped if it's true
+            ctx.playerController().setHittingBlock(true);
             ctx.playerController().resetBlockRemoving();
-            wasHitting = false;
         }
+        wasHitting = false;
     }
 
     public void tick(boolean isLeftClick) {
-        if (breakDelayTimer > 0) {
-            breakDelayTimer--;
-            return;
-        }
         HitResult trace = ctx.objectMouseOver();
         boolean isBlockTrace = trace != null && trace.getType() == HitResult.Type.BLOCK;
+
+        if (breakDelayTimer > 0) {
+            breakDelayTimer--;
+            if (isLeftClick && isBlockTrace) {
+                swing(); // the button is still held, so vanilla keeps swinging through the delay
+            }
+            return;
+        }
 
         if (isLeftClick && isBlockTrace) {
             ctx.playerController().setHittingBlock(wasHitting);
             if (ctx.playerController().hasBrokenBlock()) {
                 ctx.playerController().syncHeldItem();
                 ctx.playerController().clickBlock(((BlockHitResult) trace).getBlockPos(), ((BlockHitResult) trace).getDirection());
-                ctx.player().swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                swing();
             } else {
                 if (ctx.playerController().onPlayerDamageBlock(((BlockHitResult) trace).getBlockPos(), ((BlockHitResult) trace).getDirection())) {
-                    ctx.player().swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                    swing();
                 }
                 if (ctx.playerController().hasBrokenBlock()) { // block broken this tick
                     // break delay timer only applies for multi-tick block breaks like vanilla
@@ -82,7 +88,29 @@ public final class BlockBreakHelper {
             // we store and restore this value on the next tick to determine if we're breaking a block
             ctx.playerController().setHittingBlock(false);
         } else {
-            wasHitting = false;
+            stopBreakingBlock();
         }
+    }
+
+    /**
+     * @return Whether we're waiting out the delay after a break
+     */
+    public boolean isDelayed() {
+        return breakDelayTimer > 0;
+    }
+
+    /**
+     * @param pos The block
+     * @return Whether left clicking this tick breaks the block right away
+     */
+    public boolean willBreakInstantly(BlockPos pos) {
+        return !isDelayed() && ctx.isLookingAt(pos)
+                && ctx.world().getBlockState(pos).getDestroyProgress(ctx.player(), ctx.world(), pos) >= 1;
+    }
+
+    private void swing() {
+        ctx.player().swing(InteractionHand.MAIN_HAND, ctx.player().getMainHandItem().getAttackAnimation(), false);
+        // swing only animates it on our side, this is what tells the server
+        ctx.player().connection.send(ServerboundPunchPacket.INSTANCE);
     }
 }

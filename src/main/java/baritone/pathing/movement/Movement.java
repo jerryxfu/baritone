@@ -26,6 +26,7 @@ import baritone.api.utils.*;
 import baritone.api.utils.input.Input;
 import baritone.behavior.PathingBehavior;
 import baritone.utils.BlockStateInterface;
+import baritone.utils.InputOverrideHandler;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -368,6 +369,9 @@ public abstract class Movement implements IMovement, MovementHelper {
                     state.setTarget(new MovementState.MovementTarget(rotTowardsBlock, true));
                     if (ctx.isLookingAt(blockPos) || ctx.playerRotations().isReallyCloseTo(rotTowardsBlock)) {
                         state.setInput(Input.CLICK_LEFT, true);
+                        if (((InputOverrideHandler) baritone.getInputOverrideHandler()).getBlockBreakHelper().willBreakInstantly(blockPos)) {
+                            aimPast(state, blockPos);
+                        }
                     }
                     return false;
                 }
@@ -390,6 +394,23 @@ public abstract class Movement implements IMovement, MovementHelper {
             return true;
         }
         return true;
+    }
+
+    /**
+     * The click lands before we turn, so once it's certain to break the block we can already turn to the next one.
+     * Otherwise there's a tick after every instant break where all we do is turn.
+     */
+    private void aimPast(MovementState state, BetterBlockPos breaking) {
+        for (BetterBlockPos blockPos : positionsToBreak) {
+            if (blockPos.equals(breaking) || MovementHelper.canWalkThrough(ctx, blockPos)) {
+                continue;
+            }
+            Optional<Rotation> reachable = RotationUtils.reachable(ctx, blockPos, ctx.playerController().getBlockReachDistance());
+            if (reachable.isPresent()) {
+                state.setTarget(new MovementState.MovementTarget(reachable.get(), true));
+                return;
+            }
+        }
     }
 
     @Override

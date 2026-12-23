@@ -85,6 +85,7 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
     @Override
     public final void onTick(TickEvent event) {
         if (event.getType() == TickEvent.Type.OUT) {
+            blockBreakHelper.stopBreakingBlock(); // don't cancel a break from this world in the next one
             return;
         }
         if (isInputForcedDown(Input.CLICK_LEFT)) {
@@ -114,6 +115,16 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
         }
         // if we are not primary (a bot) we should set the movementinput even when idle (not pathing)
         return baritone.getPathingBehavior().isPathing() || baritone != BaritoneAPI.getProvider().getPrimaryBaritone();
+    }
+
+    /**
+     * While this is true the real attack button has to be ignored. Otherwise both make progress on the same block and
+     * neither waits for the other's delay, which breaks blocks faster than vanilla can.
+     *
+     * @return Whether we're the one holding left click
+     */
+    public boolean isHoldingLeftClick() {
+        return isInputForcedDown(Input.CLICK_LEFT) || blockBreakHelper.isDelayed();
     }
 
     public BlockBreakHelper getBlockBreakHelper() {

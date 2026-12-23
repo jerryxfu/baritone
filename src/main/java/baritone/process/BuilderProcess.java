@@ -86,6 +86,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
     private Vec3i origin;
     private int ticks;
     private boolean paused;
+    private BetterBlockPos aimedAheadAt; // what we turned to last tick, while the click was still breaking another block
     private int layer;
     private int numRepeats;
     private List<BlockState> approxPlaceable;
@@ -265,7 +266,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         return state;
     }
 
-    private Optional<Pair<BetterBlockPos, Rotation>> toBreakNearPlayer(BuilderCalculationContext bcc) {
+    private Optional<Pair<BetterBlockPos, Rotation>> toBreakNearPlayer(BuilderCalculationContext bcc, BlockPos ignore) {
         BetterBlockPos center = ctx.playerFeet();
         BetterBlockPos pathStart = baritone.getPathingBehavior().pathStart();
         for (int dx = -5; dx <= 5; dx++) {
@@ -277,20 +278,28 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                     if (dy == -1 && x == pathStart.x && z == pathStart.z) {
                         continue; // dont mine what we're supported by, but not directly standing on
                     }
-                    BlockState desired = bcc.getSchematic(x, y, z, bcc.bsi.get0(x, y, z));
-                    if (desired == null) {
-                        continue; // irrelevant
+                    if (ignore != null && x == ignore.getX() && y == ignore.getY() && z == ignore.getZ()) {
+                        continue;
                     }
-                    BlockState curr = bcc.bsi.get0(x, y, z);
-                    if (!(curr.getBlock() instanceof AirBlock) && !(curr.getBlock() == Blocks.WATER || curr.getBlock() == Blocks.LAVA) && !valid(curr, desired, false)) {
-                        BetterBlockPos pos = new BetterBlockPos(x, y, z);
-                        Optional<Rotation> rot = RotationUtils.reachable(ctx, pos, ctx.playerController().getBlockReachDistance());
-                        if (rot.isPresent()) {
-                            return Optional.of(new Pair<>(pos, rot.get()));
-                        }
+                    Optional<Pair<BetterBlockPos, Rotation>> toBreak = toBreak(bcc, x, y, z);
+                    if (toBreak.isPresent()) {
+                        return toBreak;
                     }
                 }
             }
+        }
+        return Optional.empty();
+    }
+
+    private Optional<Pair<BetterBlockPos, Rotation>> toBreak(BuilderCalculationContext bcc, int x, int y, int z) {
+        BlockState desired = bcc.getSchematic(x, y, z, bcc.bsi.get0(x, y, z));
+        if (desired == null) {
+            return Optional.empty(); // irrelevant
+        }
+        BlockState curr = bcc.bsi.get0(x, y, z);
+        if (!(curr.getBlock() instanceof AirBlock) && !(curr.getBlock() == Blocks.WATER || curr.getBlock() == Blocks.LAVA) && !valid(curr, desired, false)) {
+            BetterBlockPos pos = new BetterBlockPos(x, y, z);
+            return RotationUtils.reachable(ctx, pos, ctx.playerController().getBlockReachDistance()).map(rot -> new Pair<>(pos, rot));
         }
         return Optional.empty();
     }
@@ -443,6 +452,8 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
     }
 
     private PathingCommand onTick(boolean calcFailed, boolean isSafeToCancel, int recursions) {
+        BetterBlockPos aimedAhead = aimedAheadAt;
+        aimedAheadAt = null;
         if (recursions > 100) { // onTick calls itself, don't crash
             return new PathingCommand(null, PathingCommandType.SET_GOAL_AND_PATH);
         }
@@ -535,7 +546,14 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             trim();
         }
 
-        Optional<Pair<BetterBlockPos, Rotation>> toBreak = toBreakNearPlayer(bcc);
+        Optional<Pair<BetterBlockPos, Rotation>> toBreak = Optional.empty();
+        if (aimedAhead != null) {
+            // we already turned to this one, so don't turn away again because another one is now first in line
+            toBreak = toBreak(bcc, aimedAhead.x, aimedAhead.y, aimedAhead.z);
+        }
+        if (!toBreak.isPresent()) {
+            toBreak = toBreakNearPlayer(bcc, null);
+        }
         if (toBreak.isPresent() && isSafeToCancel && ctx.player().onGround()) {
             // we'd like to pause to break this block
             // only change look direction if it's safe (don't want to fuck up an in progress parkour for example
@@ -551,6 +569,13 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             }
             if (ctx.isLookingAt(pos) || ctx.playerRotations().isReallyCloseTo(rot)) {
                 baritone.getInputOverrideHandler().setInputForceState(Input.CLICK_LEFT, true);
+                if (baritone.getInputOverrideHandler().getBlockBreakHelper().willBreakInstantly(pos)) {
+                    // same as Movement.aimPast, don't spend a tick just turning after every instant break
+                    toBreakNearPlayer(bcc, pos).ifPresent(next -> {
+                        aimedAheadAt = next.first();
+                        baritone.getLookBehavior().updateTarget(next.second(), true);
+                    });
+                }
             }
             return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
         }

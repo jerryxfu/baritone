@@ -23,6 +23,7 @@ import baritone.api.event.events.PlayerUpdateEvent;
 import baritone.api.event.events.TickEvent;
 import baritone.api.event.events.WorldEvent;
 import baritone.api.event.events.type.EventState;
+import baritone.utils.InputOverrideHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.screens.Screen;
@@ -34,6 +35,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -187,6 +189,16 @@ public class MixinMinecraft {
             return null;
         }
         return gui.screen();
+    }
+
+    @ModifyVariable(
+            method = "continueAttack",
+            at = @At("HEAD"),
+            argsOnly = true
+    )
+    private boolean ignoreHeldAttack(boolean down) {
+        // attacking is only the primary baritone
+        return down && !((InputOverrideHandler) BaritoneAPI.getProvider().getPrimaryBaritone().getInputOverrideHandler()).isHoldingLeftClick();
     }
 
     // TODO
