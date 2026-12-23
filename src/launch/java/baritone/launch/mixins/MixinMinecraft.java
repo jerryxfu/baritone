@@ -39,6 +39,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.function.BiFunction;
 
@@ -191,14 +192,30 @@ public class MixinMinecraft {
         return gui.screen();
     }
 
+    @Inject(
+            method = "startAttack",
+            at = @At("HEAD"),
+            cancellable = true
+    )
+    private void ignoreAttack(CallbackInfoReturnable<Boolean> cir) {
+        if (isBaritoneAttacking()) {
+            cir.setReturnValue(false);
+        }
+    }
+
     @ModifyVariable(
             method = "continueAttack",
             at = @At("HEAD"),
             argsOnly = true
     )
     private boolean ignoreHeldAttack(boolean down) {
+        return down && !isBaritoneAttacking();
+    }
+
+    @Unique
+    private static boolean isBaritoneAttacking() {
         // attacking is only the primary baritone
-        return down && !((InputOverrideHandler) BaritoneAPI.getProvider().getPrimaryBaritone().getInputOverrideHandler()).isHoldingLeftClick();
+        return ((InputOverrideHandler) BaritoneAPI.getProvider().getPrimaryBaritone().getInputOverrideHandler()).isHoldingLeftClick();
     }
 
     // TODO

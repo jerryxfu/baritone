@@ -26,6 +26,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
+import java.util.Optional;
+
 /**
  * @author Brady
  * @since 8/25/2018
@@ -37,6 +39,7 @@ public final class BlockBreakHelper {
     private final IPlayerContext ctx;
     private boolean wasHitting;
     private int breakDelayTimer = 0;
+    private BlockPos clicked;
 
     BlockBreakHelper(IPlayerContext ctx) {
         this.ctx = ctx;
@@ -55,6 +58,7 @@ public final class BlockBreakHelper {
     public void tick(boolean isLeftClick) {
         HitResult trace = ctx.objectMouseOver();
         boolean isBlockTrace = trace != null && trace.getType() == HitResult.Type.BLOCK;
+        clicked = isLeftClick && isBlockTrace ? ((BlockHitResult) trace).getBlockPos() : null;
 
         if (breakDelayTimer > 0) {
             breakDelayTimer--;
@@ -93,19 +97,19 @@ public final class BlockBreakHelper {
     }
 
     /**
+     * If it broke right away, this is the only trace of it: we turned to it, broke it and are looking past it now.
+     *
+     * @return The block that was left clicked last tick
+     */
+    public Optional<BlockPos> getClicked() {
+        return Optional.ofNullable(clicked);
+    }
+
+    /**
      * @return Whether we're waiting out the delay after a break
      */
     public boolean isDelayed() {
         return breakDelayTimer > 0;
-    }
-
-    /**
-     * @param pos The block
-     * @return Whether left clicking this tick breaks the block right away
-     */
-    public boolean willBreakInstantly(BlockPos pos) {
-        return !isDelayed() && ctx.isLookingAt(pos)
-                && ctx.world().getBlockState(pos).getDestroyProgress(ctx.player(), ctx.world(), pos) >= 1;
     }
 
     private void swing() {

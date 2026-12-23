@@ -91,7 +91,11 @@ public final class BackfillProcess extends BaritoneProcessHelper {
     }
 
     private void amIBreakingABlockHMMMMMMM() {
-        if (!ctx.getSelectedBlock().isPresent() || !baritone.getPathingBehavior().isPathing()) {
+        if (!baritone.getPathingBehavior().isPathing()) {
+            return;
+        }
+        baritone.getInputOverrideHandler().getBlockBreakHelper().getClicked().ifPresent(pos -> blocksToReplace.put(pos, ctx.world().getBlockState(pos)));
+        if (!ctx.getSelectedBlock().isPresent()) {
             return;
         }
         blocksToReplace.put(ctx.getSelectedBlock().get(), ctx.world().getBlockState(ctx.getSelectedBlock().get()));

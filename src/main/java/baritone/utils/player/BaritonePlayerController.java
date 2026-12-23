@@ -17,6 +17,7 @@
 
 package baritone.utils.player;
 
+import baritone.Baritone;
 import baritone.api.utils.IPlayerController;
 import baritone.utils.accessor.IPlayerControllerMP;
 import net.minecraft.client.Minecraft;
@@ -40,9 +41,11 @@ import net.minecraft.world.phys.BlockHitResult;
  */
 public final class BaritonePlayerController implements IPlayerController {
 
+    private final Baritone baritone;
     private final Minecraft mc;
 
-    public BaritonePlayerController(Minecraft mc) {
+    public BaritonePlayerController(Baritone baritone, Minecraft mc) {
+        this.baritone = baritone;
         this.mc = mc;
     }
 
@@ -58,7 +61,7 @@ public final class BaritonePlayerController implements IPlayerController {
 
     @Override
     public boolean onPlayerDamageBlock(BlockPos pos, Direction side) {
-        return mc.gameMode.continueDestroyBlock(pos, side);
+        return baritone.getLookBehavior().click(() -> mc.gameMode.continueDestroyBlock(pos, side));
     }
 
     @Override
@@ -79,17 +82,17 @@ public final class BaritonePlayerController implements IPlayerController {
     @Override
     public InteractionResult processRightClickBlock(LocalPlayer player, Level world, InteractionHand hand, BlockHitResult result) {
         // primaryplayercontroller is always in a ClientWorld so this is ok
-        return mc.gameMode.useItemOn(player, hand, result);
+        return baritone.getLookBehavior().click(() -> mc.gameMode.useItemOn(player, hand, result));
     }
 
     @Override
     public InteractionResult processRightClick(LocalPlayer player, Level world, InteractionHand hand) {
-        return mc.gameMode.useItem(player, hand);
+        return baritone.getLookBehavior().click(() -> mc.gameMode.useItem(player, hand));
     }
 
     @Override
     public boolean clickBlock(BlockPos loc, Direction face) {
-        return mc.gameMode.startDestroyBlock(loc, face);
+        return baritone.getLookBehavior().click(() -> mc.gameMode.startDestroyBlock(loc, face));
     }
 
     @Override

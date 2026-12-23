@@ -119,7 +119,7 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
 
     /**
      * While this is true the real attack button has to be ignored. Otherwise both make progress on the same block and
-     * neither waits for the other's delay, which breaks blocks faster than vanilla can.
+     * neither waits for the other's delay, which breaks blocks faster than vanilla can. A click also cancels our break.
      *
      * @return Whether we're the one holding left click
      */

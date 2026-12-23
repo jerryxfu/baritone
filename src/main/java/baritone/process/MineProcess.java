@@ -44,6 +44,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static baritone.api.pathing.movement.ActionCosts.COST_INF;
 
@@ -150,7 +151,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
 
     private void updateLoucaSystem() {
         Map<BlockPos, Long> copy = new HashMap<>(anticipatedDrops);
-        ctx.getSelectedBlock().ifPresent(pos -> {
+        Stream.of(ctx.getSelectedBlock(), baritone.getInputOverrideHandler().getBlockBreakHelper().getClicked()).flatMap(Optional::stream).forEach(pos -> {
             if (knownOreLocations.contains(pos)) {
                 copy.put(pos, System.currentTimeMillis() + Baritone.settings().mineDropLoiterDurationMSThanksLouca.value);
             }

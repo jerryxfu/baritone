@@ -31,6 +31,7 @@ import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 public final class LookBehavior extends Behavior implements ILookBehavior {
 
@@ -38,6 +39,12 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
      * The current look target, may be {@code null}.
      */
     private Target target;
+
+    /**
+     * What we turned to this tick for {@link #target}. Just like with a real mouse the turn comes first, so everything
+     * after it in the same tick (clicks, movement and the packet) uses this. {@code null} if we didn't turn.
+     */
+    private Rotation turned;
 
     /**
      * The rotation known to the server. Returned by {@link #getEffectiveRotation()} for use in {@link IPlayerContext}.
@@ -66,6 +73,32 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     @Override
     public void updateTarget(Rotation rotation, boolean blockInteract) {
         this.target = new Target(rotation, Target.Mode.resolve(ctx, blockInteract));
+        this.turned = this.target.mode == Target.Mode.NONE ? null : this.processor.peekRotation(rotation);
+    }
+
+    /**
+     * Every click has to go through here, so that the player is facing where we turned to during the click, and so that
+     * it's also what gets sent this tick. The server gets to see both, and in vanilla they're always the same.
+     *
+     * @param click The click
+     * @return The result of the click
+     */
+    public <T> T click(Supplier<T> click) {
+        final Rotation facing = ctx.playerRotations();
+        if (this.target == null) {
+            // nothing wants us to turn, so stay where we are
+            this.target = new Target(facing, Target.Mode.resolve(ctx, true));
+            this.turned = facing;
+        }
+        final Rotation original = new Rotation(ctx.player().getYRot(), ctx.player().getXRot());
+        ctx.player().setYRot(facing.getYaw());
+        ctx.player().setXRot(facing.getPitch());
+        try {
+            return click.get();
+        } finally {
+            ctx.player().setYRot(original.getYaw());
+            ctx.player().setXRot(original.getPitch());
+        }
     }
 
     @Override
@@ -95,9 +128,8 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                 }
 
                 this.prevRotation = new Rotation(ctx.player().getYRot(), ctx.player().getXRot());
-                final Rotation actual = this.processor.peekRotation(this.target.rotation);
-                ctx.player().setYRot(actual.getYaw());
-                ctx.player().setXRot(actual.getPitch());
+                ctx.player().setYRot(this.turned.getYaw());
+                ctx.player().setXRot(this.turned.getPitch());
                 break;
             }
             case POST: {
@@ -126,6 +158,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                 }
                 // The target is done being used for this game tick, so it can be invalidated
                 this.target = null;
+                this.turned = null;
                 break;
             }
             default:
@@ -149,16 +182,31 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     public void onWorldEvent(WorldEvent event) {
         this.serverRotation = null;
         this.target = null;
+        this.turned = null;
     }
 
     public void pig() {
         if (this.target != null) {
-            final Rotation actual = this.processor.peekRotation(this.target.rotation);
-            ctx.player().setYRot(actual.getYaw());
+            ctx.player().setYRot(this.getMoveRotation().getYaw());
         }
     }
 
+    private Rotation getMoveRotation() {
+        // without antiCheatCompatibility we can move in a direction without turning to it
+        return this.turned != null ? this.turned : this.processor.peekRotation(this.target.rotation);
+    }
+
     public Optional<Rotation> getEffectiveRotation() {
+        if (this.turned != null) {
+            return Optional.of(this.turned);
+        }
+        return this.getLastRotation();
+    }
+
+    /**
+     * The rotation from before we turned this tick
+     */
+    private Optional<Rotation> getLastRotation() {
         if (Baritone.settings().freeLook.value) {
             return Optional.ofNullable(this.serverRotation);
         }
@@ -169,13 +217,13 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     @Override
     public void onPlayerRotationMove(RotationMoveEvent event) {
         if (this.target != null) {
-            final Rotation actual = this.processor.peekRotation(this.target.rotation);
+            final Rotation actual = this.getMoveRotation();
             event.setYaw(actual.getYaw());
             event.setPitch(actual.getPitch());
         }
     }
 
-    private static final class AimProcessor extends AbstractAimProcessor {
+    private final class AimProcessor extends AbstractAimProcessor {
 
         public AimProcessor(final IPlayerContext ctx) {
             super(ctx);
@@ -183,8 +231,8 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
 
         @Override
         protected Rotation getPrevRotation() {
-            // Implementation will use LookBehavior.serverRotation
-            return ctx.playerRotations();
+            // Not ctx.playerRotations(), because if we already turned this tick then a new target replaces that turn
+            return getLastRotation().orElseGet(() -> new Rotation(ctx.player().getYRot(), ctx.player().getXRot()));
         }
     }
 

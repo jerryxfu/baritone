@@ -41,7 +41,7 @@ public final class BaritonePlayerContext implements IPlayerContext {
     public BaritonePlayerContext(Baritone baritone, Minecraft mc) {
         this.baritone = baritone;
         this.mc = mc;
-        this.playerController = new BaritonePlayerController(mc);
+        this.playerController = new BaritonePlayerController(baritone, mc);
     }
 
     @Override
