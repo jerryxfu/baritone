@@ -525,6 +525,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         this.anticipatedDrops = new HashMap<>();
         if (filter != null) {
             rescan(new ArrayList<>(), new CalculationContext(baritone));
+            baritone.getPathingControlManager().onTaskStarted("Mining " + filter, () -> this.mine(quantity, filter));
         }
     }
 

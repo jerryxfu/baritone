@@ -358,7 +358,8 @@ public class PathExecutor implements IPathExecutor, Helper {
         }
         IMovement current = path.movements().get(pathPosition);
 
-        if (Baritone.settings().sprintJumping.value && !behavior.baritone.getInputOverrideHandler().isInputForcedDown(Input.SNEAK)
+        if (Baritone.settings().sprintJumping.value && !behavior.baritone.getTakeoverBehavior().isWaitingToLetGo()
+                && !behavior.baritone.getInputOverrideHandler().isInputForcedDown(Input.SNEAK)
                 && (flight = SprintJump.plan(ctx, path, pathPosition)) != null) {
             steer(true);
             return true;
@@ -528,9 +529,9 @@ public class PathExecutor implements IPathExecutor, Helper {
         // which was the mid air stall, so while we're up here nobody else gets a say. space only on takeoff: letting go
         // in the air resets the vanilla 10 tick jump delay, holding it made a jump up a step (~9 ticks) wait on landing
         clearKeys();
-        behavior.baritone.getLookBehavior().updateTarget(flight.steer(ctx), false);
         behavior.baritone.getInputOverrideHandler().setInputForceState(Input.MOVE_FORWARD, true);
         behavior.baritone.getInputOverrideHandler().setInputForceState(Input.JUMP, takeoff);
+        behavior.baritone.getLookBehavior().updateTarget(flight.steer(ctx, behavior.baritone.getLookBehavior().getLastFacing()), false);
     }
 
     /**

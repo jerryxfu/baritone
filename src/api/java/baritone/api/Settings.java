@@ -834,6 +834,22 @@ public final class Settings {
     public final Setting<Boolean> antiCheatCompatibility = new Setting<>(true);
 
     /**
+     * Pause when you press a movement key, jump, click or open your inventory, so you can take over. That first press
+     * only pauses, except for movement keys, which work as soon as you have control. Jump and sneak together cancel.
+     * <p>
+     * Has no effect while flying with an elytra.
+     *
+     * @see #resumeAfterSeconds
+     */
+    public final Setting<Boolean> pauseOnInput = new Setting<>(true);
+
+    /**
+     * How long you have to leave the controls alone before we continue after {@link #pauseOnInput}. Moving the camera
+     * and having a screen open count as using the controls. If it's negative, we wait for the resume command.
+     */
+    public final Setting<Double> resumeAfterSeconds = new Setting<>(2D);
+
+    /**
      * Exclusively use cached chunks for pathing
      * <p>
      * Never turn this on

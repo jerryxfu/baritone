@@ -414,6 +414,7 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
         }
 
         this.pathTo0(destination, false);
+        baritone.getPathingControlManager().onTaskStarted("Flying to " + destination, () -> this.pathTo(destination));
     }
 
     private void pathTo0(BlockPos destination, boolean appendDestination) {

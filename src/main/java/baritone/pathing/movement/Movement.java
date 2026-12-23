@@ -27,6 +27,7 @@ import baritone.api.utils.input.Input;
 import baritone.behavior.PathingBehavior;
 import baritone.utils.BlockStateInterface;
 import java.util.*;
+import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
@@ -167,10 +168,15 @@ public abstract class Movement implements IMovement, MovementHelper {
         }
 
         // If the movement target has to force the new rotations, or we aren't using silent move, then force the rotations
-        currentState.getTarget().getRotation().ifPresent(rotation ->
-                baritone.getLookBehavior().updateTarget(
-                        rotation,
-                        currentState.getTarget().hasToForceRotations()));
+        currentState.getTarget().getRotation().ifPresent(rotation -> {
+            boolean force = currentState.getTarget().hasToForceRotations();
+            if (!force && Stream.of(Input.MOVE_FORWARD, Input.MOVE_BACK, Input.MOVE_LEFT, Input.MOVE_RIGHT)
+                    .noneMatch(input -> currentState.getInputStates().getOrDefault(input, false))) {
+                // we're letting it slide, so there's no need to turn anywhere
+                rotation = new Rotation(((Baritone) baritone).getLookBehavior().getLastFacing().getYaw(), rotation.getPitch());
+            }
+            baritone.getLookBehavior().updateTarget(rotation, force);
+        });
         // we've turned now, so check whether that's actually at the block we want to break
         if (breaking != null && (ctx.isLookingAt(breaking) || ctx.playerRotations().isReallyCloseTo(breakingRotation))) {
             currentState.setInput(Input.CLICK_LEFT, true);

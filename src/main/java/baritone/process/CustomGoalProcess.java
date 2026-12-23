@@ -70,13 +70,17 @@ public final class CustomGoalProcess extends BaritoneProcessHelper implements IC
             this.state = State.GOAL_SET;
         }
         if (this.state == State.EXECUTING) {
-            this.state = State.PATH_REQUESTED;
+            this.path();
         }
     }
 
     @Override
     public void path() {
         this.state = State.PATH_REQUESTED;
+        final Goal goal = this.goal;
+        if (goal != null) {
+            baritone.getPathingControlManager().onTaskStarted("Going to " + goal, () -> this.setGoalAndPath(goal));
+        }
     }
 
     @Override
@@ -92,6 +96,13 @@ public final class CustomGoalProcess extends BaritoneProcessHelper implements IC
     @Override
     public boolean isActive() {
         return this.state != State.NONE;
+    }
+
+    /**
+     * @return Whether we have a goal, but weren't told to go there
+     */
+    public boolean isOnlyGoalSet() {
+        return this.state == State.GOAL_SET;
     }
 
     @Override

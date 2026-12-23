@@ -39,6 +39,9 @@ public class PathingControlManager implements IPathingControlManager {
     private IBaritoneProcess inControlLastTick;
     private IBaritoneProcess inControlThisTick;
     private PathingCommand command;
+    private boolean working;
+    private String lastTask;
+    private Runnable restartLastTask;
 
     public PathingControlManager(Baritone baritone) {
         this.baritone = baritone;
@@ -64,6 +67,7 @@ public class PathingControlManager implements IPathingControlManager {
         inControlLastTick = null;
         inControlThisTick = null;
         command = null;
+        working = false;
         active.clear();
         for (IBaritoneProcess proc : processes) {
             proc.onLostControl();
@@ -83,11 +87,49 @@ public class PathingControlManager implements IPathingControlManager {
         return Optional.ofNullable(command);
     }
 
+    /**
+     * @return Whether a process is doing something, as opposed to only having a goal or waiting for more materials
+     */
+    public boolean isWorking() {
+        return working;
+    }
+
+    private boolean isWorking(IBaritoneProcess process) {
+        return !process.isTemporary() && process.isActive()
+                && !(process == baritone.getBuilderProcess() && baritone.getBuilderProcess().isPaused())
+                && !(process == baritone.getCustomGoalProcess() && baritone.getCustomGoalProcess().isOnlyGoalSet());
+    }
+
+    /**
+     * Called by processes when they're told to do something
+     *
+     * @param task    What we're going to do
+     * @param restart Does the exact same thing again, regardless of where the player is by then
+     */
+    public void onTaskStarted(String task, Runnable restart) {
+        lastTask = task;
+        restartLastTask = restart;
+        baritone.getTakeoverBehavior().onTaskStarted();
+    }
+
+    /**
+     * @return The task that was started again, if there was one
+     */
+    public Optional<String> redo() {
+        if (restartLastTask == null) {
+            return Optional.empty();
+        }
+        baritone.getTakeoverBehavior().resume();
+        restartLastTask.run();
+        return Optional.of(lastTask);
+    }
+
     public void preTick() {
         inControlLastTick = inControlThisTick;
         inControlThisTick = null;
         PathingBehavior p = baritone.getPathingBehavior();
         command = executeProcesses();
+        working = active.stream().anyMatch(this::isWorking);
         if (command == null) {
             p.cancelSegmentIfSafe();
             p.secretInternalSetGoal(null);

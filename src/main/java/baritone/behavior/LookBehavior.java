@@ -26,6 +26,7 @@ import baritone.api.event.events.*;
 import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.RayTraceUtils;
 import baritone.api.utils.Rotation;
+import baritone.api.utils.input.Input;
 import baritone.behavior.look.ForkableRandom;
 import baritone.behavior.look.HandMovement;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -38,6 +39,16 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 public final class LookBehavior extends Behavior implements ILookBehavior {
+
+    /**
+     * How long we walk backwards before turning around. Most of the time it's only to slow down or to go back a little
+     */
+    private static final int TICKS_BEFORE_TURNING_AROUND = 6;
+
+    /**
+     * How long we keep looking up or down after breaking or placing something, because the next block is often right there
+     */
+    private static final int TICKS_BEFORE_LEVELING = 10;
 
     /**
      * The current look target, may be {@code null}.
@@ -54,6 +65,20 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
      * turn comes first, so everything after it in the same tick (clicks, movement and the packet) uses this.
      */
     private Rotation turned;
+
+    /**
+     * The yaw that the movement keys are meant for. We might not be facing that way yet, see {@link #getMoveOffset}
+     */
+    private float moveYaw;
+
+    /**
+     * Whether that's behind us, and for how many ticks it was
+     */
+    private boolean behind;
+    private int ticksBehind;
+
+    private boolean interacting;
+    private int ticksSinceInteract;
 
     /**
      * How many degrees we turned last tick, and so far this tick
@@ -99,7 +124,20 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     @Override
     public void updateTarget(Rotation rotation, boolean blockInteract) {
         this.target = new Target(rotation, Target.Mode.resolve(ctx, blockInteract));
-        this.walking = !blockInteract && ctx.player().onGround();
+        this.moveYaw = rotation.getYaw();
+        this.interacting = blockInteract;
+        this.behind = false;
+        if (!blockInteract && !ctx.player().isFallFlying()) {
+            final Rotation facing = this.getLastFacing();
+            if (rotation.getPitch() == facing.getPitch()) {
+                rotation = rotation.withPitch(this.level(facing.getPitch()));
+            }
+            this.behind = !ctx.player().isInWater() && Math.abs(Rotation.normalizeYaw(this.moveYaw - facing.getYaw())) > 90;
+            if (this.behind && this.ticksBehind < TICKS_BEFORE_TURNING_AROUND) {
+                rotation = new Rotation(facing.getYaw(), rotation.getPitch());
+            }
+        }
+        this.walking = !blockInteract && ctx.player().onGround() && !baritone.getInputOverrideHandler().isInputForcedDown(Input.JUMP);
         if (this.walking) {
             rotation = this.hand.apply(rotation);
         }
@@ -124,10 +162,28 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     }
 
     /**
-     * @return Whether we're done turning sideways. Until then, walking would take us in the wrong direction
+     * @return Whether the server thinks we're looking somewhere other than where the camera is
      */
-    public boolean isFacingTarget() {
-        return this.turned == null || this.turned.getYaw() == this.aim.getYaw();
+    public boolean isSilent() {
+        return this.silent;
+    }
+
+    /**
+     * The target usually doesn't care about the pitch, so once we're done looking at something we can look ahead again
+     */
+    private float level(float pitch) {
+        final float excess = pitch > 10 ? pitch - 10 : Math.min(pitch + 20, 0);
+        if (excess == 0 || this.ticksSinceInteract < TICKS_BEFORE_LEVELING) {
+            return pitch;
+        }
+        return pitch - Math.copySign(Math.min(Math.abs(excess), Math.max(1, Math.abs(excess) * 0.2F)), excess);
+    }
+
+    /**
+     * @return How far to the right of where we're facing the movement keys are supposed to take us, in degrees
+     */
+    public float getMoveOffset() {
+        return this.turned == null ? 0 : Rotation.normalizeYaw(this.moveYaw - this.turned.getYaw());
     }
 
     /**
@@ -156,6 +212,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         if (this.target == null) {
             // nothing wants us to turn, so stay where we are
             this.target = new Target(facing, Target.Mode.resolve(ctx, true));
+            this.moveYaw = facing.getYaw();
             this.aim = facing;
             this.turned = facing;
         }
@@ -183,6 +240,10 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             this.thisTurn = 0;
             this.hand.tick(this.walking);
             this.walking = false;
+            this.ticksBehind = this.behind ? this.ticksBehind + 1 : 0;
+            this.behind = false;
+            this.ticksSinceInteract = this.interacting ? 0 : this.ticksSinceInteract + 1;
+            this.interacting = false;
         }
     }
 
@@ -299,6 +360,13 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     }
 
     /**
+     * @return Where we were facing before we turned this tick, even if we already did
+     */
+    public Rotation getLastFacing() {
+        return this.getLastRotation().orElseGet(() -> new Rotation(ctx.player().getYRot(), ctx.player().getXRot()));
+    }
+
+    /**
      * The rotation from before we turned this tick
      */
     private Optional<Rotation> getLastRotation() {
@@ -327,7 +395,12 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         @Override
         protected Rotation getPrevRotation() {
             // Not ctx.playerRotations(), because if we already turned this tick then a new target replaces that turn
-            return getLastRotation().orElseGet(() -> new Rotation(ctx.player().getYRot(), ctx.player().getXRot()));
+            return getLastFacing();
+        }
+
+        @Override
+        protected float nudgeToLevel(float pitch) {
+            return pitch; // see updateTarget
         }
     }
 
@@ -416,7 +489,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         /**
          * Nudges the player's pitch to a regular level. (Between {@code -20} and {@code 10}, increments are by {@code 1})
          */
-        private float nudgeToLevel(float pitch) {
+        protected float nudgeToLevel(float pitch) {
             if (pitch < -20) {
                 return pitch + 1;
             } else if (pitch > 10) {

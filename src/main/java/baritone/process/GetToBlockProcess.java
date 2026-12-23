@@ -60,6 +60,7 @@ public final class GetToBlockProcess extends BaritoneProcessHelper implements IG
         blacklist = new ArrayList<>();
         arrivalTickCount = 0;
         rescan(new ArrayList<>(), new GetToBlockCalculationContext(false));
+        baritone.getPathingControlManager().onTaskStarted("Going to " + block, () -> this.getToBlock(block));
     }
 
     @Override

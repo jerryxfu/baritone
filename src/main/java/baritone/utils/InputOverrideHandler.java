@@ -95,6 +95,9 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
         blockBreakHelper.tick(clickOnTarget && isInputForcedDown(Input.CLICK_LEFT));
         blockPlaceHelper.tick(clickOnTarget && isInputForcedDown(Input.CLICK_RIGHT));
         baritone.getLookBehavior().returnToCamera();
+        if (baritone.getTakeoverBehavior().isSlidingOffEdge()) {
+            setInputForceState(Input.SNEAK, true);
+        }
 
         if (inControl()) {
             if (ctx.player().input.getClass() != PlayerMovementInput.class) {
@@ -115,27 +118,35 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
                 return true;
             }
         }
+        if (baritone.getTakeoverBehavior().isHandingOver()) {
+            return true;
+        }
         // if we are not primary (a bot) we should set the movementinput even when idle (not pathing)
         return baritone.getPathingBehavior().isPathing() || baritone != BaritoneAPI.getProvider().getPrimaryBaritone();
     }
 
     /**
-     * The keys are chosen for where we're turning to, so they have to wait until we're actually facing that way
-     *
-     * @return Whether the movement keys can be pressed
+     * @see baritone.behavior.LookBehavior#getMoveOffset
      */
-    boolean canMove() {
-        return baritone.getLookBehavior().isFacingTarget();
+    float getMoveOffset() {
+        return baritone.getLookBehavior().getMoveOffset();
     }
 
     /**
      * While this is true the real attack button has to be ignored. Otherwise both make progress on the same block and
      * neither waits for the other's delay, which breaks blocks faster than vanilla can. A click also cancels our break.
      *
-     * @return Whether we're the one holding left click
+     * @return Whether the player can't left click right now
      */
-    public boolean isHoldingLeftClick() {
-        return isInputForcedDown(Input.CLICK_LEFT) || blockBreakHelper.isDelayed();
+    public boolean isLeftClickBlocked() {
+        return isInputForcedDown(Input.CLICK_LEFT) || blockBreakHelper.isDelayed() || isRightClickBlocked();
+    }
+
+    /**
+     * @return Whether the player can't right click right now
+     */
+    public boolean isRightClickBlocked() {
+        return baritone.getTakeoverBehavior().isHoldingControls();
     }
 
     public BlockBreakHelper getBlockBreakHelper() {

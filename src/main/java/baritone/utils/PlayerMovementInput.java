@@ -19,9 +19,12 @@ package baritone.utils;
 
 import baritone.api.utils.input.Input;
 import net.minecraft.client.player.ClientInput;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.phys.Vec2;
 
 public class PlayerMovementInput extends ClientInput {
+
+    private static final float MAX_JUMP_OFFSET = 2;
 
     private final InputOverrideHandler handler;
 
@@ -31,38 +34,42 @@ public class PlayerMovementInput extends ClientInput {
 
     @Override
     public void tick() {
-        float leftImpulse = 0.0F;
-        float forwardImpulse = 0.0F;
-        boolean canMove = handler.canMove();
+        int forward = 0;
+        int right = 0;
+        if (handler.isInputForcedDown(Input.MOVE_FORWARD)) {
+            forward++;
+        }
+        if (handler.isInputForcedDown(Input.MOVE_BACK)) {
+            forward--;
+        }
+        if (handler.isInputForcedDown(Input.MOVE_RIGHT)) {
+            right++;
+        }
+        if (handler.isInputForcedDown(Input.MOVE_LEFT)) {
+            right--;
+        }
+
+        float offset = handler.getMoveOffset();
+        if (forward != 0 || right != 0) {
+            // the keys are chosen for where we're turning to. until we're facing that way, press the ones that take us
+            // there from where we're facing now, like anyone would
+            double direction = Math.round((Math.toDegrees(Math.atan2(right, forward)) + offset) / 45) * (Math.PI / 4);
+            forward = (int) Math.round(Math.cos(direction));
+            right = (int) Math.round(Math.sin(direction));
+        }
+
+        // sprinting gives a jump a boost in the direction we're facing, so that has to be the right one.
         // off the ground it isn't a jump, it's swimming or climbing or gliding
-        boolean jumping = handler.isInputForcedDown(Input.JUMP) && (canMove || !handler.ctx.player().onGround()); // oppa gangnam style
-
-        boolean up = canMove && handler.isInputForcedDown(Input.MOVE_FORWARD);
-        if (up) {
-            forwardImpulse++;
-        }
-
-        boolean down = canMove && handler.isInputForcedDown(Input.MOVE_BACK);
-        if (down) {
-            forwardImpulse--;
-        }
-
-        boolean left = canMove && handler.isInputForcedDown(Input.MOVE_LEFT);
-        if (left) {
-            leftImpulse++;
-        }
-
-        boolean right = canMove && handler.isInputForcedDown(Input.MOVE_RIGHT);
-        if (right) {
-            leftImpulse--;
-        }
+        LocalPlayer player = handler.ctx.player();
+        boolean jumping = handler.isInputForcedDown(Input.JUMP)
+                && (Math.abs(offset) < MAX_JUMP_OFFSET || !player.isSprinting() || !player.onGround()); // oppa gangnam style
 
         boolean sneaking = handler.isInputForcedDown(Input.SNEAK);
         boolean sprinting = handler.isInputForcedDown(Input.SPRINT);
 
         // normalized like KeyboardInput, otherwise sneaking diagonally is sqrt(2) times too fast
-        this.moveVector = new Vec2(leftImpulse, forwardImpulse).normalized();
+        this.moveVector = new Vec2(-right, forward).normalized();
 
-        this.keyPresses = new net.minecraft.world.entity.player.Input(up, down, left, right, jumping, sneaking, sprinting);
+        this.keyPresses = new net.minecraft.world.entity.player.Input(forward > 0, forward < 0, right < 0, right > 0, jumping, sneaking, sprinting);
     }
 }

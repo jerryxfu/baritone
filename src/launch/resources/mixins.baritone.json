@@ -18,6 +18,7 @@
     "MixinEntityRenderManager",
     "MixinFireworkRocketEntity",
     "MixinItemStack",
+    "MixinKeyMapping",
     "MixinLivingEntity",
     "MixinLootContextBuilder",
     "MixinLootTable",

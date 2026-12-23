@@ -39,7 +39,9 @@ Commands in Baritone:
 - `goto x y z` or `goto x z` or `goto y` to go to a certain coordinate (in a single step, starts going immediately)
 - `goal` to set the goal to your player's feet
 - `goal clear` to clear the goal
-- `cancel` or `stop` to stop everything, `forcecancel` is also an option
+- `cancel` or `stop` to stop everything, `forcecancel` is also an option. Pressing jump and sneak together does the same.
+- `pause` to pause until you say `resume`. Pressing a movement key, jumping, clicking or opening your inventory also pauses, until you've left the controls alone for `resumeAfterSeconds`. Turn that off with `pauseOnInput`.
+- `redo` to do the last thing again, at the same position as the first time
 - `goto portal` or `goto ender_chest` or `goto block_type` to go to a block. (in Impact, `.goto` is an alias for `.b goto` for the most part)
 - `mine diamond_ore iron_ore` to mine diamond ore or iron ore (turn on the setting `legitMine` to only mine ores that it can actually see. It will explore randomly around y=11 until it finds them.) An amount of blocks can also be specified, for example, `mine 64 diamond_ore`.
 - `click` to click your destination on the screen. Right click path to on top of the block, left click to path into it (either at foot level or eye level), and left click and drag to select an area (`#help sel` to see what you can do with that selection).

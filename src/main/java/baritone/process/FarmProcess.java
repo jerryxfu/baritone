@@ -111,6 +111,8 @@ public final class FarmProcess extends BaritoneProcessHelper implements IFarmPro
         this.range = range;
         active = true;
         locations = null;
+        final BlockPos center = this.center;
+        baritone.getPathingControlManager().onTaskStarted("Farming", () -> this.farm(range, center));
     }
 
     private enum Harvest {

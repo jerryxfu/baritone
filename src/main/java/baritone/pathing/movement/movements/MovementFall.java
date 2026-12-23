@@ -114,7 +114,8 @@ public class MovementFall extends Movement {
         }
 
         BlockPos playerFeet = ctx.playerFeet();
-        Rotation toDest = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), VecUtils.getBlockPosCenter(dest), ctx.playerRotations());
+        Rotation toDest = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), VecUtils.getBlockPosCenter(dest), ctx.playerRotations())
+                .withPitch(ctx.playerRotations().getPitch());
         Rotation targetRotation = null;
         boolean aboutToPlaceBucket = false;
         BlockState destState = ctx.world().getBlockState(dest);
@@ -197,7 +198,7 @@ public class MovementFall extends Movement {
         if (targetRotation == null) {
             Vec3 destCenterOffset = new Vec3(destCenter.x + 0.125 * avoid.getX(), destCenter.y, destCenter.z + 0.125 * avoid.getZ());
             Rotation rotation = RotationUtils.calcRotationFromVec3d(ctx.playerHead(), destCenterOffset, ctx.playerRotations());
-            state.setTarget(new MovementTarget(aboutToPlaceBucket ? rotation.withPitch(90.0F) : rotation, false));
+            state.setTarget(new MovementTarget(rotation.withPitch(aboutToPlaceBucket ? 90.0F : ctx.playerRotations().getPitch()), false));
         }
         return state;
     }

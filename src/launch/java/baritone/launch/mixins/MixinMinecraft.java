@@ -198,7 +198,7 @@ public class MixinMinecraft {
             cancellable = true
     )
     private void ignoreAttack(CallbackInfoReturnable<Boolean> cir) {
-        if (isBaritoneAttacking()) {
+        if (getInputOverrideHandler().isLeftClickBlocked()) {
             cir.setReturnValue(false);
         }
     }
@@ -209,13 +209,24 @@ public class MixinMinecraft {
             argsOnly = true
     )
     private boolean ignoreHeldAttack(boolean down) {
-        return down && !isBaritoneAttacking();
+        return down && !getInputOverrideHandler().isLeftClickBlocked();
+    }
+
+    @Inject(
+            method = "startUseItem",
+            at = @At("HEAD"),
+            cancellable = true
+    )
+    private void ignoreUse(CallbackInfo ci) {
+        if (getInputOverrideHandler().isRightClickBlocked()) {
+            ci.cancel();
+        }
     }
 
     @Unique
-    private static boolean isBaritoneAttacking() {
-        // attacking is only the primary baritone
-        return ((InputOverrideHandler) BaritoneAPI.getProvider().getPrimaryBaritone().getInputOverrideHandler()).isHoldingLeftClick();
+    private static InputOverrideHandler getInputOverrideHandler() {
+        // user input is only the primary baritone
+        return (InputOverrideHandler) BaritoneAPI.getProvider().getPrimaryBaritone().getInputOverrideHandler();
     }
 
     // TODO

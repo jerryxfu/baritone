@@ -48,12 +48,15 @@ final class SprintJump {
     static final int MAX_RUNWAY = 10, MAX_TICKS = 40;
     private static final double[] MARGINS = {0.85, 1, 1.15}; // we're exact about vanilla, not about what the server does with our yaw
 
+    // further off the line than this is worth moving the mouse for. a tilt past 30 degrees costs more than it's worth
+    private static final double MAX_OFFSET = 0.05, MAX_SIDE = 0.5;
+
     record Landing(double s, double y, double apex, double v, int ticks) {}
 
     final double[] floors; // relative to the takeoff floor, cell 0 is the one we take off from
     private final double spacing, halfWidth, groundAccel;
     private double originX, originZ, ux, uz;
-    int ticks;
+    int ticks, flightTicks;
 
     SprintJump(double[] floors, double spacing, double groundAccel) {
         this.floors = floors;
@@ -110,7 +113,11 @@ final class SprintJump {
         if (n < 3 || Math.abs(jump.across(pos)) > 0.2 || Math.abs(jump.across(vel)) > 0.08) {
             return null;
         }
-        return jump.shouldJump(jump.along(pos), jump.along(vel)) ? jump : null;
+        if (!jump.shouldJump(jump.along(pos), jump.along(vel))) {
+            return null;
+        }
+        jump.flightTicks = jump.jump(jump.along(pos), jump.along(vel)).ticks();
+        return jump;
     }
 
     private static boolean solidFloor(IPlayerContext ctx, BlockPos pos) {
@@ -247,17 +254,46 @@ final class SprintJump {
     }
 
     /**
-     * Which way to face this tick: down the line, tilted to kill sideways drift
+     * Which way to face this tick. That's wherever we're already facing, like someone who isn't moving their mouse, unless
+     * it would make us land too far off the line. Then it's down the line, tilted just enough to land on it
      */
-    Rotation steer(IPlayerContext ctx) {
+    Rotation steer(IPlayerContext ctx, Rotation facing) {
         Vec3 pos = ctx.player().position().subtract(originX, 0, originZ);
         Vec3 vel = ctx.player().getDeltaMovement();
-        double accel = ticks++ == 0 ? JUMP_BOOST + groundAccel : AIR_ACCEL;
-        // aiming at a point on the line ignores how fast we're already drifting toward it, so we'd sail past and swing
-        // back forever (the diagonal wiggle). ask for a sideways speed that shrinks with the offset instead
-        double side = Math.max(-0.5, Math.min(0.5, (-across(pos) * 0.3 - across(vel)) / accel));
-        double forward = Math.sqrt(1 - side * side);
-        float yaw = (float) Math.toDegrees(Math.atan2(uz * forward + ux * side, ux * forward - uz * side)) - 90;
-        return new Rotation(yaw, ctx.playerRotations().getPitch());
+        double side = side(facing);
+        // this late it takes a big turn to change anything, and we find out where we landed before the next jump anyway
+        boolean late = ticks > 0 && flightTicks - ticks < 4;
+        if (!late && Math.abs(landsAt(across(pos), across(vel), side)) > MAX_OFFSET || Double.isNaN(side)) {
+            side = Math.max(-MAX_SIDE, Math.min(MAX_SIDE, -landsAt(across(pos), across(vel), 0) / landsAt(0, 0, 1)));
+            double forward = Math.sqrt(1 - side * side);
+            float yaw = (float) Math.toDegrees(Math.atan2(uz * forward + ux * side, ux * forward - uz * side)) - 90;
+            facing = new Rotation(yaw, facing.getPitch());
+        }
+        ticks++;
+        return facing;
+    }
+
+    /**
+     * @return How much of our acceleration goes sideways when facing that way, or NaN if it isn't down the line at all
+     */
+    private double side(Rotation facing) {
+        double yaw = Math.toRadians(facing.getYaw() + 90);
+        double side = Math.sin(yaw) * ux - Math.cos(yaw) * uz;
+        double forward = Math.cos(yaw) * ux + Math.sin(yaw) * uz;
+        return forward > 0 && Math.abs(side) <= MAX_SIDE ? side : Double.NaN;
+    }
+
+    /**
+     * Same simulation as {@link #jump}, but sideways, and from the current tick
+     *
+     * @return how far off the line we land
+     */
+    double landsAt(double offset, double v, double side) {
+        for (int tick = ticks; tick < Math.max(flightTicks, ticks + 1); tick++) {
+            v += side * (tick == 0 ? JUMP_BOOST + groundAccel : AIR_ACCEL);
+            offset += v;
+            v *= tick == 0 ? GROUND_FRICTION : AIR_FRICTION;
+        }
+        return offset;
     }
 }
