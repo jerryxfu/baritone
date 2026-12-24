@@ -33,6 +33,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 
 public abstract class Movement implements IMovement, MovementHelper {
 
@@ -175,7 +176,7 @@ public abstract class Movement implements IMovement, MovementHelper {
                 // we're letting it slide, so there's no need to turn anywhere
                 rotation = new Rotation(((Baritone) baritone).getLookBehavior().getLastFacing().getYaw(), rotation.getPitch());
             }
-            baritone.getLookBehavior().updateTarget(rotation, force);
+            ((Baritone) baritone).getLookBehavior().updateTarget(rotation, force, needsRunUp());
         });
         // we've turned now, so check whether that's actually at the block we want to break
         if (breaking != null && (ctx.isLookingAt(breaking) || ctx.playerRotations().isReallyCloseTo(breakingRotation))) {
@@ -193,6 +194,13 @@ public abstract class Movement implements IMovement, MovementHelper {
         }
 
         return currentState.getStatus();
+    }
+
+    /**
+     * @return Whether the first step already has to be a sprint, so we can't start walking while we're still turning
+     */
+    protected boolean needsRunUp() {
+        return false;
     }
 
     /**
@@ -382,6 +390,11 @@ public abstract class Movement implements IMovement, MovementHelper {
                 Optional<Rotation> reachable = RotationUtils.reachable(ctx, blockPos, ctx.playerController().getBlockReachDistance());
                 if (reachable.isPresent()) {
                     Rotation rotTowardsBlock = reachable.get();
+                    Rotation down = new Rotation(((Baritone) baritone).getLookBehavior().getLastFacing().getYaw(), 90);
+                    if (RayTraceUtils.rayTraceTowards(ctx.player(), down, ctx.playerController().getBlockReachDistance()) instanceof BlockHitResult hit
+                            && hit.getBlockPos().equals(blockPos)) {
+                        rotTowardsBlock = down; // it's right below us, so there's no need to turn around
+                    }
                     state.setTarget(new MovementState.MovementTarget(rotTowardsBlock, true));
                     breaking = blockPos;
                     breakingRotation = rotTowardsBlock;

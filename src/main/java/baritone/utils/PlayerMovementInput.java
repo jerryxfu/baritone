@@ -18,13 +18,12 @@
 package baritone.utils;
 
 import baritone.api.utils.input.Input;
+import baritone.behavior.LookBehavior;
 import net.minecraft.client.player.ClientInput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.phys.Vec2;
 
 public class PlayerMovementInput extends ClientInput {
-
-    private static final float MAX_JUMP_OFFSET = 2;
 
     private final InputOverrideHandler handler;
 
@@ -49,11 +48,13 @@ public class PlayerMovementInput extends ClientInput {
             right--;
         }
 
-        float offset = handler.getMoveOffset();
-        if (forward != 0 || right != 0) {
+        LookBehavior look = handler.getLookBehavior();
+        if (!look.canMove()) {
+            forward = right = 0;
+        } else if (forward != 0 || right != 0) {
             // the keys are chosen for where we're turning to. until we're facing that way, press the ones that take us
             // there from where we're facing now, like anyone would
-            double direction = Math.round((Math.toDegrees(Math.atan2(right, forward)) + offset) / 45) * (Math.PI / 4);
+            double direction = Math.round((Math.toDegrees(Math.atan2(right, forward)) + look.getMoveOffset()) / 45) * (Math.PI / 4);
             forward = (int) Math.round(Math.cos(direction));
             right = (int) Math.round(Math.sin(direction));
         }
@@ -62,7 +63,7 @@ public class PlayerMovementInput extends ClientInput {
         // off the ground it isn't a jump, it's swimming or climbing or gliding
         LocalPlayer player = handler.ctx.player();
         boolean jumping = handler.isInputForcedDown(Input.JUMP)
-                && (Math.abs(offset) < MAX_JUMP_OFFSET || !player.isSprinting() || !player.onGround()); // oppa gangnam style
+                && (look.isFacing() || !player.isSprinting() && look.canMove() || !player.onGround()); // oppa gangnam style
 
         boolean sneaking = handler.isInputForcedDown(Input.SNEAK);
         boolean sprinting = handler.isInputForcedDown(Input.SPRINT);

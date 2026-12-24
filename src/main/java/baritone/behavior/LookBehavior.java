@@ -72,6 +72,11 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     private float moveYaw;
 
     /**
+     * @see #canMove
+     */
+    private boolean faceFirst;
+
+    /**
      * Whether that's behind us, and for how many ticks it was
      */
     private boolean behind;
@@ -123,6 +128,14 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
 
     @Override
     public void updateTarget(Rotation rotation, boolean blockInteract) {
+        this.updateTarget(rotation, blockInteract, false);
+    }
+
+    /**
+     * @param faceFirst Whether the movement keys have to wait until we're facing the right way
+     */
+    public void updateTarget(Rotation rotation, boolean blockInteract, boolean faceFirst) {
+        this.faceFirst = faceFirst;
         this.target = new Target(rotation, Target.Mode.resolve(ctx, blockInteract));
         this.moveYaw = rotation.getYaw();
         this.interacting = blockInteract;
@@ -133,7 +146,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                 rotation = rotation.withPitch(this.level(facing.getPitch()));
             }
             this.behind = !ctx.player().isInWater() && Math.abs(Rotation.normalizeYaw(this.moveYaw - facing.getYaw())) > 90;
-            if (this.behind && this.ticksBehind < TICKS_BEFORE_TURNING_AROUND) {
+            if (this.behind && !faceFirst && this.ticksBehind < TICKS_BEFORE_TURNING_AROUND) {
                 rotation = new Rotation(facing.getYaw(), rotation.getPitch());
             }
         }
@@ -180,6 +193,20 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     }
 
     /**
+     * @return Whether we can already move, even if that means walking sideways or backwards at first
+     */
+    public boolean canMove() {
+        return this.turned == null || !this.faceFirst || this.isFacing();
+    }
+
+    /**
+     * @return Whether we're facing the way that the movement keys are meant for, give or take a small hand movement
+     */
+    public boolean isFacing() {
+        return Math.abs(this.getMoveOffset()) < 2;
+    }
+
+    /**
      * @return How far to the right of where we're facing the movement keys are supposed to take us, in degrees
      */
     public float getMoveOffset() {
@@ -213,6 +240,7 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             // nothing wants us to turn, so stay where we are
             this.target = new Target(facing, Target.Mode.resolve(ctx, true));
             this.moveYaw = facing.getYaw();
+            this.faceFirst = false;
             this.aim = facing;
             this.turned = facing;
         }

@@ -20,6 +20,7 @@ package baritone.pathing.movement.movements;
 import baritone.api.IBaritone;
 import baritone.api.pathing.movement.MovementStatus;
 import baritone.api.utils.BetterBlockPos;
+import baritone.api.utils.input.Input;
 import baritone.pathing.movement.CalculationContext;
 import baritone.pathing.movement.Movement;
 import baritone.pathing.movement.MovementHelper;
@@ -29,10 +30,17 @@ import java.util.Set;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 public class MovementDownward extends Movement {
 
+    // how far we slide after letting go of the keys, in multiples of the current speed
+    private static final double SLIDE = 1 / (1 - 0.6 * 0.91);
+    private static final double MAX_OFF_CENTER = 0.2;
+    private static final int MAX_TICKS_CENTERING = 40;
+
     private int numTicks = 0;
+    private int ticksCentering;
 
     public MovementDownward(IBaritone baritone, BetterBlockPos start, BetterBlockPos end) {
         super(baritone, start, end, new BetterBlockPos[]{end});
@@ -42,6 +50,7 @@ public class MovementDownward extends Movement {
     public void reset() {
         super.reset();
         numTicks = 0;
+        ticksCentering = 0;
     }
 
     @Override
@@ -71,8 +80,31 @@ public class MovementDownward extends Movement {
         }
     }
 
+    /**
+     * The block we're about to break is all that's keeping us up here. If we're still sliding, or only standing on its
+     * edge, then we'd fall past it instead of into the hole
+     */
+    @Override
+    protected boolean prepared(MovementState state) {
+        if (!ctx.player().onGround() || ctx.player().onClimbable() || ctx.player().isInWater()
+                || !playerInValidPosition() || MovementHelper.canWalkThrough(ctx, positionsToBreak[0])) {
+            return super.prepared(state);
+        }
+        Vec3 stop = ctx.player().position().add(ctx.player().getDeltaMovement().scale(SLIDE));
+        if (ticksCentering < MAX_TICKS_CENTERING && Math.max(Math.abs(stop.x - (src.x + 0.5)), Math.abs(stop.z - (src.z + 0.5))) > MAX_OFF_CENTER) {
+            ticksCentering++;
+            MovementHelper.moveTowards(ctx, state, src);
+            state.setInput(Input.SNEAK, true);
+            return false;
+        }
+        return super.prepared(state);
+    }
+
     @Override
     public MovementState updateState(MovementState state) {
+        if (!playerInValidPosition()) {
+            return state.setStatus(MovementStatus.UNREACHABLE); // we fell past it, there's no point in still trying to break it
+        }
         super.updateState(state);
         if (state.getStatus() != MovementStatus.RUNNING) {
             return state;

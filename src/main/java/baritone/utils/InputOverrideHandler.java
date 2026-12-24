@@ -23,6 +23,7 @@ import baritone.api.event.events.TickEvent;
 import baritone.api.utils.IInputOverrideHandler;
 import baritone.api.utils.input.Input;
 import baritone.behavior.Behavior;
+import baritone.behavior.LookBehavior;
 import net.minecraft.client.player.KeyboardInput;
 
 import java.util.HashMap;
@@ -125,11 +126,8 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
         return baritone.getPathingBehavior().isPathing() || baritone != BaritoneAPI.getProvider().getPrimaryBaritone();
     }
 
-    /**
-     * @see baritone.behavior.LookBehavior#getMoveOffset
-     */
-    float getMoveOffset() {
-        return baritone.getLookBehavior().getMoveOffset();
+    LookBehavior getLookBehavior() {
+        return baritone.getLookBehavior();
     }
 
     /**

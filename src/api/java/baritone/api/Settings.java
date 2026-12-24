@@ -438,8 +438,10 @@ public final class Settings {
 
     /**
      * Block reach distance
+     * <p>
+     * Vanilla is 4.5. This is slightly less because the server can round a click from exactly that far to too far away
      */
-    public final Setting<Float> blockReachDistance = new Setting<>(4.5f);
+    public final Setting<Float> blockReachDistance = new Setting<>(4.48f);
 
     /**
      * How many ticks between breaking a block and starting to break the next block. Default in game is 6 ticks.

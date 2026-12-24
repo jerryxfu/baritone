@@ -25,8 +25,10 @@ import baritone.api.process.IBaritoneProcess;
 import baritone.api.process.PathingCommand;
 import baritone.api.process.PathingCommandType;
 import baritone.api.utils.BetterBlockPos;
+import baritone.api.utils.Helper;
 import baritone.api.utils.Rotation;
 import baritone.utils.accessor.IKeyMapping;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.screens.Screen;
@@ -41,7 +43,7 @@ import net.minecraft.world.phys.Vec3;
  *
  * @see Settings#pauseOnInput
  */
-public final class TakeoverBehavior extends Behavior implements IBaritoneProcess {
+public final class TakeoverBehavior extends Behavior implements IBaritoneProcess, Helper {
 
     /**
      * How many ticks apart sneak and jump can be pressed to still count as pressing them together
@@ -52,6 +54,16 @@ public final class TakeoverBehavior extends Behavior implements IBaritoneProcess
      * How far we slide after letting go of the keys, in multiples of the current speed
      */
     private static final double SLIDE = 1.3;
+
+    /**
+     * How many ticks to wait before showing the countdown, so that it doesn't show up between two clicks
+     */
+    private static final int TICKS_BEFORE_COUNTDOWN = 5;
+
+    /**
+     * How often to show the same message again, before the game starts fading it out
+     */
+    private static final int MESSAGE_TICKS = 20;
 
     private final Key forward, back, left, right, jump, sneak, attack, use, inventory;
     private final Key[] keys;
@@ -86,6 +98,9 @@ public final class TakeoverBehavior extends Behavior implements IBaritoneProcess
     private boolean screenWasOpen;
     private Rotation lastCamera;
     private int lastSlot;
+
+    private String lastMessage;
+    private int ticksSinceMessage;
 
     /**
      * Whether to open the inventory as soon as the player has the controls
@@ -139,13 +154,6 @@ public final class TakeoverBehavior extends Behavior implements IBaritoneProcess
         if (this.paused && !this.untilResumed) {
             this.onLostControl();
         }
-    }
-
-    /**
-     * @return Whether we want to let go but can't yet, so now isn't the time to start another jump
-     */
-    public boolean isWaitingToLetGo() {
-        return this.paused && !this.letGo;
     }
 
     /**
@@ -223,6 +231,7 @@ public final class TakeoverBehavior extends Behavior implements IBaritoneProcess
         final boolean together = jumping && this.sneak.isDown() || sneaking && (this.jump.isDown() || this.ticksSinceJump <= TOGETHER_TICKS);
         if (together && (this.paused || isWorking())) {
             baritone.getCommandManager().execute("stop");
+            this.show("Stopped", ChatFormatting.RED);
         } else if (!this.paused && isWorking() && (moving || clicking || jumping || opening || container)) {
             this.paused = true;
         }
@@ -245,8 +254,13 @@ public final class TakeoverBehavior extends Behavior implements IBaritoneProcess
             final double delay = Baritone.settings().resumeAfterSeconds.value;
             if (delay >= 0 && this.ticksIdle >= delay * 20) {
                 this.resume();
-                this.show("Resumed");
+                this.show("Resumed", ChatFormatting.GREEN);
+                logDirect("Resumed", ChatFormatting.GREEN);
             }
+        }
+        this.ticksSinceMessage++;
+        if (this.paused && !this.untilResumed) {
+            this.showStatus();
         }
     }
 
@@ -274,8 +288,25 @@ public final class TakeoverBehavior extends Behavior implements IBaritoneProcess
         return active;
     }
 
-    private void show(String message) {
-        ctx.minecraft().gui.hud.setOverlayMessage(Component.literal(message), false);
+    private void showStatus() {
+        final double delay = Baritone.settings().resumeAfterSeconds.value;
+        if (!this.letGo) {
+            this.show("Pausing...", ChatFormatting.GRAY);
+        } else if (delay < 0) {
+            this.show("Paused, say " + Baritone.settings().prefix.value + "resume to continue", ChatFormatting.YELLOW);
+        } else if (this.ticksIdle < TICKS_BEFORE_COUNTDOWN) {
+            this.show("Paused, you have control", ChatFormatting.YELLOW);
+        } else {
+            this.show("Resuming in " + (int) Math.ceil(delay - this.ticksIdle / 20D) + "...", ChatFormatting.AQUA);
+        }
+    }
+
+    private void show(String message, ChatFormatting color) {
+        if (!message.equals(this.lastMessage) || this.ticksSinceMessage >= MESSAGE_TICKS) {
+            this.lastMessage = message;
+            this.ticksSinceMessage = 0;
+            ctx.minecraft().gui.hud.setOverlayMessage(Component.literal(message).withStyle(color), false);
+        }
     }
 
     @Override
@@ -294,7 +325,7 @@ public final class TakeoverBehavior extends Behavior implements IBaritoneProcess
             this.pausedAt = ctx.playerFeet();
             this.ticksIdle = 0;
             if (!this.untilResumed) {
-                this.show("Paused, you have control");
+                logDirect("Paused, you have control", ChatFormatting.YELLOW);
             }
         }
         return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
@@ -313,6 +344,9 @@ public final class TakeoverBehavior extends Behavior implements IBaritoneProcess
 
     @Override
     public void onLostControl() {
+        if (this.paused && !this.untilResumed) {
+            this.show("", ChatFormatting.RESET); // don't keep saying that we're paused
+        }
         this.paused = false;
         this.untilResumed = false;
         this.letGo = false;

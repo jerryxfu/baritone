@@ -241,6 +241,11 @@ public class MovementParkour extends Movement {
     }
 
     @Override
+    protected boolean needsRunUp() {
+        return ctx.player().onGround();
+    }
+
+    @Override
     public boolean safeToCancel(MovementState state) {
         // once this movement is instantiated, the state is default to PREPPING
         // but once it's ticked for the first time it changes to RUNNING

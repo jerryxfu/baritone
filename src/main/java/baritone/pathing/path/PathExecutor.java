@@ -224,6 +224,9 @@ public class PathExecutor implements IPathExecutor, Helper {
             clearKeys();
             return true;
         }
+        if (movement instanceof MovementDescend && overshootsIntoDrop((MovementDescend) movement)) {
+            ((MovementDescend) movement).forceSafeMode();
+        }
         MovementStatus movementStatus = movement.update();
         if (movementStatus == UNREACHABLE || movementStatus == FAILED) {
             logDebug("Movement returns status " + movementStatus);
@@ -344,6 +347,22 @@ public class PathExecutor implements IPathExecutor, Helper {
         return true;
     }
 
+    /**
+     * A descend keeps going past its destination to not lose any speed. That's only good if we want to go there next, or if
+     * there's something to stand on
+     */
+    private boolean overshootsIntoDrop(MovementDescend descend) {
+        BlockPos dir = descend.getDirection();
+        BetterBlockPos past = new BetterBlockPos(descend.getDest().offset(dir.getX(), 0, dir.getZ()));
+        if (pathPosition + 1 < path.movements().size()) {
+            BlockPos next = path.movements().get(pathPosition + 1).getDirection();
+            if (Integer.signum(next.getX()) == dir.getX() && Integer.signum(next.getZ()) == dir.getZ()) {
+                return false;
+            }
+        }
+        return MovementHelper.canWalkThrough(ctx, past) && !MovementHelper.canWalkOn(ctx, past.below());
+    }
+
     private boolean shouldSprintNextTick() {
         boolean requested = behavior.baritone.getInputOverrideHandler().isInputForcedDown(Input.SPRINT);
 
@@ -358,7 +377,7 @@ public class PathExecutor implements IPathExecutor, Helper {
         }
         IMovement current = path.movements().get(pathPosition);
 
-        if (Baritone.settings().sprintJumping.value && !behavior.baritone.getTakeoverBehavior().isWaitingToLetGo()
+        if (Baritone.settings().sprintJumping.value && !behavior.baritone.getPathingControlManager().isStopping()
                 && !behavior.baritone.getInputOverrideHandler().isInputForcedDown(Input.SNEAK)
                 && (flight = SprintJump.plan(ctx, path, pathPosition)) != null) {
             steer(true);

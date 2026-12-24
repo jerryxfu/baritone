@@ -88,6 +88,16 @@ public class PathingControlManager implements IPathingControlManager {
     }
 
     /**
+     * @return Whether nothing wants us to keep going, for example after cancelling or while we're about to pause. If we're
+     * still moving then it's only until it's safe to stop, so now isn't the time to start another jump
+     */
+    public boolean isStopping() {
+        return command == null || command.commandType == PathingCommandType.REQUEST_PAUSE
+                || command.commandType == PathingCommandType.SET_GOAL_AND_PAUSE
+                || command.commandType == PathingCommandType.CANCEL_AND_SET_GOAL;
+    }
+
+    /**
      * @return Whether a process is doing something, as opposed to only having a goal or waiting for more materials
      */
     public boolean isWorking() {
